@@ -68,6 +68,7 @@
 <script>
 "use strict";
 const LS_KEY = "salipaivakirja-v3";
+const DRAFT_KEY = "salipaivakirja-draft";
 let state = null;
 let view = { page: "home" };
 let draft = null;
@@ -185,6 +186,19 @@ function renderHome(app) {
   document.getElementById("hdr-title").textContent = "Salipäiväkirja";
   document.getElementById("hdr-sub").textContent = "Treenit ja tulokset puhelimen muistissa – ei pilveä";
   let h = "";
+  const pd = loadDraft();
+  if (pd) {
+    const pw = getWorkout(pd.workoutId);
+    if (pw) {
+      h += `<div class="card" style="border:2px solid #f59e0b">
+        <h3>Kesken jäänyt treeni: ${esc(pw.name)} (${fmtDate(pd.date)})</h3>
+        <div class="row" style="margin-top:4px">
+          <button onclick="resumeDraft()">Jatka treeniä</button>
+          <button class="secondary" onclick="discardDraft()">Hylkää</button>
+        </div>
+      </div>`;
+    }
+  }
   for (const w of state.workouts) {
     const last = w.history.slice().sort((a,b) => a.date < b.date ? 1 : -1)[0];
     h += `<button class="wl-btn" onclick="startLog('${w.id}')">
@@ -229,13 +243,13 @@ function renderLog(app, bar) {
     <div class="set-row" style="margin-top:0">
       <span class="lbl">Ennen</span>
       <input type="number" inputmode="decimal" step="0.1" min="0" placeholder="kg"
-        value="${draft.weightBefore}" onchange="draft.weightBefore=this.value">
+        value="${draft.weightBefore}" onchange="draft.weightBefore=this.value;draftSave()">
       <span class="lbl">Jälkeen</span>
       <input type="number" inputmode="decimal" step="0.1" min="0" placeholder="kg"
-        value="${draft.weightAfter}" onchange="draft.weightAfter=this.value">
+        value="${draft.weightAfter}" onchange="draft.weightAfter=this.value;draftSave()">
     </div>
     <div class="row"><input placeholder="Paikka (esim. Linda)" value="${esc(draft.place)}"
-      onchange="draft.place=this.value"></div>
+      onchange="draft.place=this.value;draftSave()"></div>
     ${last && (last.weightBefore != null || last.weightAfter != null)
       ? `<p class="muted" style="margin:8px 0 0">Edellinen kerta: ${fmtKg(last.weightBefore)} → ${fmtKg(last.weightAfter)} kg</p>` : ""}
   </div>`;
@@ -269,7 +283,7 @@ function renderLog(app, bar) {
   app.innerHTML = h;
   bar.style.display = "block";
   document.getElementById("btn-save").onclick = saveLog;
-  document.getElementById("btn-cancel").onclick = () => { if (confirm("Hylätäänkö kirjaukset ja palataan alkuun?")) go("home"); };
+  document.getElementById("btn-cancel").onclick = cancelLog;
 }
 
 function renderEdit(app) {
@@ -335,18 +349,33 @@ function renderHistory(app) {
 /* ---------- Actions ---------- */
 function go(p) { view.page = p; render(); }
 function startLog(id) {
+  if (loadDraft() && !confirm("Sinulla on kesken jäänyt treeni. Korvataanko se uudella?")) return;
   const w = getWorkout(id);
   const last = lastSession(w, "9999-12-31");
   draft = { workoutId: id, date: new Date().toISOString().slice(0, 10),
     place: last && last.place ? last.place : "",
     weightBefore: "", weightAfter: "", entries: {} };
   w.exercises.forEach(ex => { draft.entries[ex.id] = { sets: [{kg:"",reps:""},{kg:"",reps:""},{kg:"",reps:""}], note: "" }; });
+  draftSave();
   view.page = "log"; render();
 }
-function addSet(exId) { draft.entries[exId].sets.push({kg:"",reps:""}); render(); }
-function delSet(exId, i) { draft.entries[exId].sets.splice(i,1); render(); }
-function setVal(exId, i, k, v) { draft.entries[exId].sets[i][k] = v; }
-function setDraftNote(exId, v) { draft.entries[exId].note = v; }
+function loadDraft() {
+  try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY)); if (d && d.workoutId && d.date) return d; } catch (e) {}
+  return null;
+}
+function draftSave() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch (e) {} }
+function draftClear() { try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} }
+function resumeDraft() {
+  const d = loadDraft();
+  if (!d || !getWorkout(d.workoutId)) { draftClear(); go("home"); return; }
+  draft = d; view.page = "log"; render();
+}
+function discardDraft() { draftClear(); draft = null; render(); }
+function cancelLog() { if (confirm("Hylätäänkö kirjaukset ja palataan alkuun?")) { draftClear(); go("home"); } }
+function addSet(exId) { draft.entries[exId].sets.push({kg:"",reps:""}); draftSave(); render(); }
+function delSet(exId, i) { draft.entries[exId].sets.splice(i,1); draftSave(); render(); }
+function setVal(exId, i, k, v) { draft.entries[exId].sets[i][k] = v; draftSave(); }
+function setDraftNote(exId, v) { draft.entries[exId].note = v; draftSave(); }
 function saveLog() {
   const w = getWorkout(draft.workoutId);
   const entries = {};
@@ -365,6 +394,7 @@ function saveLog() {
     w.history.push({ date: draft.date, place, weightBefore: wb, weightAfter: wa, entries });
     save(); toast("Treeni tallennettu!");
   }
+  draftClear();
   go("home");
 }
 function addWorkout() { state.workouts.push({ id: uid(), name: "Uusi treeni", exercises: [], history: [] }); save(); render(); }
@@ -404,6 +434,7 @@ function importData(input) {
 }
 
 state = load();
+save();
 render();
 </script>
 </body>
