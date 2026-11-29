@@ -373,9 +373,9 @@ function resumeDraft() {
 function discardDraft() { draftClear(); draft = null; render(); }
 function cancelLog() { if (confirm("Hylätäänkö kirjaukset ja palataan alkuun?")) { draftClear(); go("home"); } }
 function addSet(exId) {
-  const arr = draft.entries[exId].sets;
-  const last = arr.length ? arr[arr.length - 1] : null;
-  arr.push({ kg: last ? last.kg : "", reps: last ? last.reps : "" });
+  const sets = draft.entries[exId].sets;
+  const last = sets[sets.length - 1];
+  sets.push({ kg: last && last.kg !== "" ? last.kg : "", reps: last && last.reps !== "" ? last.reps : "" });
   draftSave(); render();
 }
 function delSet(exId, i) { draft.entries[exId].sets.splice(i,1); draftSave(); render(); }
