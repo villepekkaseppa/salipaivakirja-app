@@ -68,7 +68,7 @@
 <script>
 "use strict";
 const LS_KEY = "salipaivakirja-v3";
-let state = load();
+let state = null;
 let view = { page: "home" };
 let draft = null;
 
@@ -403,6 +403,7 @@ function importData(input) {
   r.readAsText(f);
 }
 
+state = load();
 render();
 </script>
 </body>
