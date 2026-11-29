@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Salipäiväkirja</title>
+<style>
+  :root { font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+    color: #111827; background: #f4f5f7; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; padding-bottom: 90px; }
+  header { background: #0f4c5c; color: #fff; padding: 14px 16px; position: sticky; top: 0; z-index: 5; }
+  header h1 { margin: 0; font-size: 1.2rem; }
+  .sub { font-size: 0.75rem; opacity: 0.8; }
+  main { max-width: 640px; margin: 0 auto; padding: 12px; }
+  .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  h2 { margin: 0 0 10px; font-size: 1.05rem; }
+  h3 { margin: 0 0 6px; font-size: 0.95rem; }
+  button { font: inherit; border: none; border-radius: 10px; padding: 12px 16px;
+    background: #0f4c5c; color: #fff; cursor: pointer; }
+  button.secondary { background: #e5e7eb; color: #111827; }
+  button.small { padding: 6px 10px; font-size: 0.8rem; border-radius: 8px; }
+  button:active { transform: scale(0.98); }
+  input, textarea, select { font: inherit; padding: 10px; border: 1px solid #cbd5e1;
+    border-radius: 8px; width: 100%; background: #fff; }
+  textarea { min-height: 60px; resize: vertical; }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+  .set-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .set-row input { text-align: center; }
+  .set-num { width: 28px; text-align: center; font-weight: 700; color: #0f4c5c; }
+  .prev { background: #f0fdf4; border-left: 3px solid #16a34a; font-size: 0.8rem;
+    padding: 6px 10px; border-radius: 6px; margin-top: 6px; }
+  .prev b { color: #15803d; }
+  .note { background: #fffbeb; border-left: 3px solid #f59e0b; font-size: 0.8rem;
+    padding: 6px 10px; border-radius: 6px; margin-top: 6px; white-space: pre-wrap; }
+  .coach-label { color: #b45309; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  .wl-btn { display: block; width: 100%; text-align: left; background: #fff; color: #111827;
+    border: 1px solid #cbd5e1; margin-bottom: 8px; font-size: 1rem; padding: 14px; }
+  .wl-btn small { display: block; color: #6b7280; margin-top: 4px; font-size: 0.75rem; }
+  .back { background: none; color: #0f4c5c; padding: 8px 0; font-size: 0.9rem; }
+  .danger { color: #b91c1c; }
+  .savebar { position: fixed; bottom: 0; left: 0; right: 0; background: #fff;
+    padding: 12px 16px; box-shadow: 0 -2px 8px rgba(0,0,0,0.1); }
+  .savebar .inner { max-width: 640px; margin: 0 auto; display: flex; gap: 8px; }
+  .savebar button { flex: 1; font-weight: 600; font-size: 1rem; padding: 14px; }
+  .toast { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%);
+    background: #111827; color: #fff; padding: 10px 20px; border-radius: 20px;
+    font-size: 0.85rem; display: none; z-index: 10; }
+  .muted { color: #6b7280; font-size: 0.8rem; }
+  .ex-edit { display: none; margin-top: 8px; border-top: 1px dashed #cbd5e1; padding-top: 8px; }
+  details summary { cursor: pointer; color: #0f4c5c; font-size: 0.85rem; margin-top: 8px; }
+  .lbl { width: 60px; font-size: 0.75rem; color: #6b7280; text-align: right; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="hdr-title">Salipäiväkirja</h1>
+  <div class="sub" id="hdr-sub">Treenit ja tulokset puhelimen muistissa – ei pilveä</div>
+</header>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+<div class="savebar" id="savebar" style="display:none"><div class="inner">
+  <button class="secondary" id="btn-cancel">Peruuta</button>
+  <button id="btn-save">Valmis</button>
+</div></div>
+
+<script>
+"use strict";
+const LS_KEY = "salipaivakirja-v3";
+let state = load();
+let view = { page: "home" };
+let draft = null;
+
+/* ---------- Vanhan päiväkirjan historia ---------- */
+/* [liikkeen nimi, paino kg tai null, huomio tai tyhjä] */
+const SEED = { "Treeni 1": [], "Treeni 2": [] };
+
+function defaultState() {
+  const mkEx = (name, note) => ({ id: uid(), name, note: note || "" });
+  const t1 = { id: uid(), name: "Treeni 1", exercises: [
+    mkEx("Romanialainen maastaveto tangolla 3 x 8","Peffa pitkälle. Hartiat taakse. Voi koittaa nostaa 8 toistoon."),
+    mkEx("Ylätalja kapealla kahvalla 3 x 10","Rinta eteen. Ihan kapea v-kahva, istuin alas että painot nousee. Ylhäällä lavat saa nousta."),
+    mkEx("Pystypunnerrus istuen käsipainoilla 3 x 8 (tiukka core)","Kädet pään tasolla, ei rinnan etupuolella. Hartiat taakse, lavat selkänojaan."),
+    mkEx("Takareiden koukistus laitteessa 3 x 12","Nilkat rentona, loppurutistus."),
+    mkEx("Vipunostot sivulle kp 3 x 10","Pidä lavat yhdessä koko ajan, ei saa lähteä lapa liikkeelle."),
+    mkEx("Vatsarutistus säädettävässä penkissä 3 x 12","Ei painoja vaan pää alaspäin penkissä."),
+    mkEx("Pohkeet seisten laitteessa 3 x 10","Käytä vasuria kunnolla.")
+  ], history: [] };
+  const t2 = { id: uid(), name: "Treeni 2", exercises: [
+    mkEx("Askelkävely kyykky smithissä 2 x 10 per jalka 25kg","Etujalalla paino kantapäällä, nojaa kevyesti taakse, takajalka vain kevyt kosketus maahan."),
+    mkEx("Penkkipunnerrus vinopenkissä käsipainoilla 3 x 6","Rinnan käyttö, kulma vain 1 naksu."),
+    mkEx("Polven ojennus laitteessa 3 x 8"),
+    mkEx("Alatalja V-kahvalla 3 x 10","Ei vyötäröä leveämpi."),
+    mkEx("Ranskalainen punnerrus ojentajille maaten käsipainoilla 3 x 10"),
+    mkEx("Hauiskääntö seisten mutkatangolla 3 x 8","Suorista kädet alhaalla mutta älä yliojenna kyynärpäitä."),
+    mkEx("Jalkojen nostot maaten kuppiasennosta 3 x 12")
+  ], history: [] };
+  for (const w of [t1, t2]) {
+    for (const s of (SEED[w.name] || [])) {
+      const entries = {};
+      for (const t of s.e) {
+        const ex = w.exercises.find(x => x.name === t[0]);
+        if (!ex) continue;
+        const kg = t[1], n = t[2] || "";
+        if (kg != null || n) entries[ex.id] = { sets: kg != null ? [{ kg: kg, reps: null }] : [], note: n };
+      }
+      w.history.push({ date: s.d, place: s.p || "", weightBefore: null, weightAfter: null, entries });
+    }
+  }
+  return { v: 3, workouts: [t1, t2] };
+}
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(LS_KEY));
+    if (s && s.v === 3 && s.workouts) return s;
+  } catch (e) {}
+  // Vanhempi versio: säilytetään käyttäjän omat kirjaukset ja yhdistetään historia
+  const st = defaultState();
+  let old = null;
+  try { old = JSON.parse(localStorage.getItem("salipaivakirja-v2")); } catch (e) {}
+  if (old && Array.isArray(old.workouts)) {
+    for (const w of st.workouts) {
+      const ow = old.workouts.find(x => x.name === w.name);
+      if (ow && Array.isArray(ow.history)) {
+        for (const h of ow.history) {
+          const ent = {};
+          for (const oex of ow.exercises) {
+            const e = h.entries && h.entries[oex.id];
+            const nex = w.exercises.find(x => x.name === oex.name);
+            if (e && nex) ent[nex.id] = { sets: Array.isArray(e) ? e : (e.sets || []), note: (e && e.note) || "" };
+          }
+          if (!w.history.some(x => x.date === h.date))
+            w.history.push({ date: h.date, place: h.place || "", weightBefore: null, weightAfter: null, entries: ent });
+        }
+      }
+    }
+  }
+  return st;
+}
+function save() { localStorage.setItem(LS_KEY, JSON.stringify(state)); }
+function uid() { return Math.random().toString(36).slice(2, 10); }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function getWorkout(id) { return state.workouts.find(w => w.id === id); }
+function fmtDate(iso) {
+  const d = new Date(iso + "T12:00");
+  return d.toLocaleDateString("fi-FI", { day: "numeric", month: "numeric", year: "numeric" });
+}
+function fmtKg(x) { return x == null ? "–" : String(x).replace(".", ","); }
+function fmtSets(sets) {
+  return (sets || []).map(x => fmtKg(x.kg) + " kg" + (x.reps != null ? " × " + x.reps : "")).join(", ");
+}
+function lastSession(w, beforeDate) {
+  const hs = w.history.filter(h => h.date < beforeDate).sort((a,b) => a.date < b.date ? 1 : -1);
+  return hs[0] || null;
+}
+function prevEntry(w, exId, beforeDate) {
+  const hs = w.history.filter(h => h.date < beforeDate).sort((a,b) => a.date < b.date ? 1 : -1);
+  for (const h of hs) {
+    const e = h.entries[exId];
+    if (e && ((e.sets && e.sets.length) || e.note)) return { date: h.date, place: h.place, entry: e };
+  }
+  return null;
+}
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.style.display = "block";
+  setTimeout(() => t.style.display = "none", 2000);
+}
+
+/* ---------- Views ---------- */
+function render() {
+  const app = document.getElementById("app");
+  const bar = document.getElementById("savebar");
+  bar.style.display = "none";
+  if (view.page === "home") renderHome(app);
+  else if (view.page === "log") renderLog(app, bar);
+  else if (view.page === "edit") renderEdit(app);
+  else if (view.page === "history") renderHistory(app);
+  window.scrollTo(0, 0);
+}
+
+function renderHome(app) {
+  document.getElementById("hdr-title").textContent = "Salipäiväkirja";
+  document.getElementById("hdr-sub").textContent = "Treenit ja tulokset puhelimen muistissa – ei pilveä";
+  let h = "";
+  for (const w of state.workouts) {
+    const last = w.history.slice().sort((a,b) => a.date < b.date ? 1 : -1)[0];
+    h += `<button class="wl-btn" onclick="startLog('${w.id}')">
+      <b>${esc(w.name)}</b>
+      <small>${w.exercises.length} liikettä${last ? " · viimeksi " + fmtDate(last.date) : ""}</small>
+    </button>`;
+  }
+  h += `<div class="card"><h2>Hallinta</h2>
+    <div class="row">
+      <button onclick="go('edit')">Muokkaa ohjelmaa</button>
+      <button class="secondary" onclick="go('history')">Historia</button>
+    </div>
+    <div class="row">
+      <button class="secondary" onclick="exportData()">Varmuuskopio</button>
+      <button class="secondary" onclick="document.getElementById('imp').click()">Palauta</button>
+    </div>
+    <input type="file" id="imp" style="display:none" onchange="importData(this)">
+    <p class="muted" style="margin-bottom:0">Tiedot tallentuvat puhelimen selaimen muistiin.
+    Ota varmuuskopio Internxtiin ainakin kerran viikossa.</p>
+  </div>
+  <div class="card"><h2>Varmuuskopio Internxtiin (iPhone)</h2>
+    <ol class="muted" style="margin:6px 0 0;padding-left:18px">
+      <li>Napauta <b>Varmuuskopio</b> yllä – iOS avaa jakovalikon</li>
+      <li>Valitse <b>Tallenna tiedostoihin</b> ja sijainti. Jos listassa näkyy
+      <b>Internxt Drive</b>, tallenna suoraan sinne. Jos ei, tallenna Lataukset-kansioon.</li>
+      <li>Avaa Internxt-sovellus ja lataa tiedosto Driveen (plus-painike → Tiedostot → valitse varmuuskopio)</li>
+    </ol>
+    <p class="muted" style="margin:8px 0 0"><b>Palautus:</b> lataa varmuuskopio Internxt-sovelluksella
+    takaisin Tiedostoihin, avaa Salipäiväkirja ja napauta <b>Palauta</b>.</p>
+  </div>`;
+  app.innerHTML = h;
+}
+
+function renderLog(app, bar) {
+  const w = getWorkout(draft.workoutId);
+  document.getElementById("hdr-title").textContent = w.name;
+  document.getElementById("hdr-sub").textContent = fmtDate(draft.date);
+  const last = lastSession(w, draft.date);
+  let h = `<button class="back" onclick="go('home')">‹ Takaisin</button>`;
+  h += `<div class="card">
+    <h2>Paino ja paikka</h2>
+    <div class="set-row" style="margin-top:0">
+      <span class="lbl">Ennen</span>
+      <input type="number" inputmode="decimal" step="0.1" min="0" placeholder="kg"
+        value="${draft.weightBefore}" onchange="draft.weightBefore=this.value">
+      <span class="lbl">Jälkeen</span>
+      <input type="number" inputmode="decimal" step="0.1" min="0" placeholder="kg"
+        value="${draft.weightAfter}" onchange="draft.weightAfter=this.value">
+    </div>
+    <div class="row"><input placeholder="Paikka (esim. Linda)" value="${esc(draft.place)}"
+      onchange="draft.place=this.value"></div>
+    ${last && (last.weightBefore != null || last.weightAfter != null)
+      ? `<p class="muted" style="margin:8px 0 0">Edellinen kerta: ${fmtKg(last.weightBefore)} → ${fmtKg(last.weightAfter)} kg</p>` : ""}
+  </div>`;
+  for (const ex of w.exercises) {
+    const prev = prevEntry(w, ex.id, draft.date);
+    const d = draft.entries[ex.id] || { sets: [], note: "" };
+    h += `<div class="card">
+      <h3>${esc(ex.name)}</h3>`;
+    if (ex.note) h += `<div class="note"><span class="coach-label">Valmentajan ohje</span><br>${esc(ex.note)}</div>`;
+    if (prev) {
+      const s = fmtSets(prev.entry.sets);
+      h += `<div class="prev"><b>Edellinen kerta (${fmtDate(prev.date)}${prev.place ? " · " + esc(prev.place) : ""}):</b> ${esc(s) || "ei painoja"}${prev.entry.note ? `<br><b>Huomio:</b> ${esc(prev.entry.note)}` : ""}</div>`;
+    } else {
+      h += `<div class="prev">Ei aiempaa kirjausta tälle liikkeelle</div>`;
+    }
+    d.sets.forEach((st, i) => {
+      h += `<div class="set-row">
+        <span class="set-num">${i + 1}</span>
+        <input type="number" inputmode="decimal" step="0.5" min="0" placeholder="kg"
+          value="${st.kg}" onchange="setVal('${ex.id}',${i},'kg',this.value)">
+        <input type="number" inputmode="numeric" min="0" placeholder="toistoa"
+          value="${st.reps}" onchange="setVal('${ex.id}',${i},'reps',this.value)">
+        <button class="secondary small" onclick="delSet('${ex.id}',${i})">✕</button>
+      </div>`;
+    });
+    h += `<div class="row"><button class="secondary" onclick="addSet('${ex.id}')">+ Sarja</button></div>
+    <div class="row"><textarea placeholder="Huomio tälle kerralle (esim. lisää seuraavalla 3 kg)"
+      onchange="setDraftNote('${ex.id}',this.value)">${esc(d.note)}</textarea></div>
+    </div>`;
+  }
+  app.innerHTML = h;
+  bar.style.display = "block";
+  document.getElementById("btn-save").onclick = saveLog;
+  document.getElementById("btn-cancel").onclick = () => { if (confirm("Hylätäänkö kirjaukset ja palataan alkuun?")) go("home"); };
+}
+
+function renderEdit(app) {
+  document.getElementById("hdr-title").textContent = "Ohjelman muokkaus";
+  document.getElementById("hdr-sub").textContent = "Treenit, liikkeet ja valmentajan ohjeet";
+  let h = `<button class="back" onclick="go('home')">‹ Takaisin</button>`;
+  state.workouts.forEach((w) => {
+    h += `<div class="card">
+      <div class="row" style="align-items:center;margin:0 0 8px">
+        <input value="${esc(w.name)}" onchange="renameWorkout('${w.id}',this.value)" style="margin:0">
+        <button class="secondary small danger" onclick="delWorkout('${w.id}')">✕</button>
+      </div>`;
+    w.exercises.forEach(ex => {
+      h += `<details><summary>${esc(ex.name)}</summary>
+        <div class="ex-edit">
+          <div class="row" style="align-items:center;margin:0 0 6px">
+            <input value="${esc(ex.name)}" placeholder="Liikkeen nimi"
+              onchange="renameEx('${w.id}','${ex.id}',this.value)" style="margin:0">
+            <button class="secondary small danger" onclick="delEx('${w.id}','${ex.id}')">✕</button>
+          </div>
+          <textarea placeholder="Valmentajan ohje (vapaaehtoinen)" onchange="setNote('${w.id}','${ex.id}',this.value)">${esc(ex.note)}</textarea>
+        </div></details>`;
+    });
+    h += `<div class="row">
+      <button class="secondary" onclick="addEx('${w.id}')">+ Liike</button>
+    </div></div>`;
+  });
+  h += `<div class="card"><h2>Uusi treeni</h2>
+    <div class="row"><button onclick="addWorkout()">+ Lisää treeni</button></div></div>`;
+  app.innerHTML = h;
+}
+
+function renderHistory(app) {
+  document.getElementById("hdr-title").textContent = "Historia";
+  document.getElementById("hdr-sub").textContent = "Kaikki kirjatut treenit";
+  let h = `<button class="back" onclick="go('home')">‹ Takaisin</button>`;
+  let any = false;
+  for (const w of state.workouts) {
+    const hs = w.history.slice().sort((a,b) => a.date < b.date ? 1 : -1);
+    if (!hs.length) continue;
+    any = true;
+    h += `<div class="card"><h2>${esc(w.name)}</h2>`;
+    for (const sess of hs) {
+      const meta = [sess.place ? esc(sess.place) : "",
+        (sess.weightBefore != null || sess.weightAfter != null)
+          ? "paino " + fmtKg(sess.weightBefore) + " → " + fmtKg(sess.weightAfter) + " kg" : ""]
+        .filter(Boolean).join(" · ");
+      h += `<details><summary>${fmtDate(sess.date)}${meta ? " · " + meta : ""}</summary><div class="ex-edit">`;
+      for (const ex of w.exercises) {
+        const e = sess.entries[ex.id];
+        if (e && ((e.sets && e.sets.length) || e.note)) {
+          h += `<p style="margin:6px 0"><b>${esc(ex.name)}:</b> ${esc(fmtSets(e.sets))}${e.note ? `<br><i>${esc(e.note)}</i>` : ""}</p>`;
+        }
+      }
+      h += `<div class="row"><button class="secondary small danger" onclick="delSession('${w.id}','${sess.date}')">Poista tämä treeni</button></div></div></details>`;
+    }
+    h += `</div>`;
+  }
+  if (!any) h += `<div class="card"><p class="muted" style="margin:0">Ei vielä kirjattuja treenejä.</p></div>`;
+  app.innerHTML = h;
+}
+
+/* ---------- Actions ---------- */
+function go(p) { view.page = p; render(); }
+function startLog(id) {
+  const w = getWorkout(id);
+  const last = lastSession(w, "9999-12-31");
+  draft = { workoutId: id, date: new Date().toISOString().slice(0, 10),
+    place: last && last.place ? last.place : "",
+    weightBefore: "", weightAfter: "", entries: {} };
+  w.exercises.forEach(ex => { draft.entries[ex.id] = { sets: [{kg:"",reps:""},{kg:"",reps:""},{kg:"",reps:""}], note: "" }; });
+  view.page = "log"; render();
+}
+function addSet(exId) { draft.entries[exId].sets.push({kg:"",reps:""}); render(); }
+function delSet(exId, i) { draft.entries[exId].sets.splice(i,1); render(); }
+function setVal(exId, i, k, v) { draft.entries[exId].sets[i][k] = v; }
+function setDraftNote(exId, v) { draft.entries[exId].note = v; }
+function saveLog() {
+  const w = getWorkout(draft.workoutId);
+  const entries = {};
+  for (const ex of w.exercises) {
+    const d = draft.entries[ex.id];
+    if (!d) continue;
+    const sets = d.sets.filter(s => s.kg !== "" || s.reps !== "")
+      .map(s => ({ kg: s.kg === "" ? null : parseFloat(s.kg), reps: s.reps === "" ? null : parseInt(s.reps, 10) }));
+    const note = (d.note || "").trim();
+    if (sets.length || note) entries[ex.id] = { sets, note };
+  }
+  const wb = draft.weightBefore === "" ? null : parseFloat(draft.weightBefore);
+  const wa = draft.weightAfter === "" ? null : parseFloat(draft.weightAfter);
+  const place = (draft.place || "").trim();
+  if (Object.keys(entries).length || wb != null || wa != null || place) {
+    w.history.push({ date: draft.date, place, weightBefore: wb, weightAfter: wa, entries });
+    save(); toast("Treeni tallennettu!");
+  }
+  go("home");
+}
+function addWorkout() { state.workouts.push({ id: uid(), name: "Uusi treeni", exercises: [], history: [] }); save(); render(); }
+function renameWorkout(id, v) { getWorkout(id).name = v.trim() || "Treeni"; save(); render(); }
+function delWorkout(id) { if (confirm("Poistetaanko koko treeni ja sen historia?")) {
+  state.workouts = state.workouts.filter(w => w.id !== id); save(); render(); } }
+function addEx(wid) { getWorkout(wid).exercises.push({ id: uid(), name: "Uusi liike", note: "" }); save(); render(); }
+function renameEx(wid, eid, v) { const w = getWorkout(wid);
+  const ex = w.exercises.find(e => e.id === eid); ex.name = v.trim() || "Liike"; save(); render(); }
+function setNote(wid, eid, v) { getWorkout(wid).exercises.find(e => e.id === eid).note = v; save(); }
+function delEx(wid, eid) { if (confirm("Poistetaanko liike?")) {
+  const w = getWorkout(wid); w.exercises = w.exercises.filter(e => e.id !== eid); save(); render(); } }
+function delSession(wid, date) { if (confirm("Poistetaanko treeni " + fmtDate(date) + "?")) {
+  const w = getWorkout(wid); w.history = w.history.filter(h => h.date !== date); save(); render(); } }
+async function exportData() {
+  const fname = "salipaivakirja-" + new Date().toISOString().slice(0,10) + ".json";
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+  const file = new File([blob], fname, { type: "application/json" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: "Salipäiväkirjan varmuuskopio" }); return; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = fname;
+  a.click(); URL.revokeObjectURL(a.href);
+}
+function importData(input) {
+  const f = input.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { try {
+    const s = JSON.parse(r.result);
+    if (!s.workouts) throw 0;
+    state = s; save(); toast("Palautus onnistui"); render();
+  } catch (e) { alert("Tiedosto ei kelpaa."); } };
+  r.readAsText(f);
+}
+
+render();
+</script>
+</body>
+</html>
