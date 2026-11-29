@@ -355,7 +355,7 @@ function startLog(id) {
   draft = { workoutId: id, date: new Date().toISOString().slice(0, 10),
     place: last && last.place ? last.place : "",
     weightBefore: "", weightAfter: "", entries: {} };
-  w.exercises.forEach(ex => { draft.entries[ex.id] = { sets: [{kg:"",reps:""},{kg:"",reps:""},{kg:"",reps:""}], note: "" }; });
+  w.exercises.forEach(ex => { draft.entries[ex.id] = { sets: [{kg:"",reps:""}], note: "" }; });
   draftSave();
   view.page = "log"; render();
 }
@@ -372,7 +372,12 @@ function resumeDraft() {
 }
 function discardDraft() { draftClear(); draft = null; render(); }
 function cancelLog() { if (confirm("Hylätäänkö kirjaukset ja palataan alkuun?")) { draftClear(); go("home"); } }
-function addSet(exId) { draft.entries[exId].sets.push({kg:"",reps:""}); draftSave(); render(); }
+function addSet(exId) {
+  const arr = draft.entries[exId].sets;
+  const last = arr.length ? arr[arr.length - 1] : null;
+  arr.push({ kg: last ? last.kg : "", reps: last ? last.reps : "" });
+  draftSave(); render();
+}
 function delSet(exId, i) { draft.entries[exId].sets.splice(i,1); draftSave(); render(); }
 function setVal(exId, i, k, v) { draft.entries[exId].sets[i][k] = v; draftSave(); }
 function setDraftNote(exId, v) { draft.entries[exId].note = v; draftSave(); }
