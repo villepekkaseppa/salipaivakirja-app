@@ -382,6 +382,7 @@ function delSet(exId, i) { draft.entries[exId].sets.splice(i,1); draftSave(); re
 function setVal(exId, i, k, v) { draft.entries[exId].sets[i][k] = v; draftSave(); }
 function setDraftNote(exId, v) { draft.entries[exId].note = v; draftSave(); }
 function saveLog() {
+  if (!confirm("Viimeistelläänkö treeni nyt? Välillä tallennettua dataa ei menetetä, jos haluat jatkaa kirjaamista.")) return;
   const w = getWorkout(draft.workoutId);
   const entries = {};
   for (const ex of w.exercises) {
