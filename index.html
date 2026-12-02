@@ -179,7 +179,6 @@ function render() {
   else if (view.page === "log") renderLog(app, bar);
   else if (view.page === "edit") renderEdit(app);
   else if (view.page === "history") renderHistory(app);
-  window.scrollTo(0, 0);
 }
 
 function renderHome(app) {
@@ -347,7 +346,7 @@ function renderHistory(app) {
 }
 
 /* ---------- Actions ---------- */
-function go(p) { view.page = p; render(); }
+function go(p) { view.page = p; window.scrollTo(0, 0); render(); }
 function startLog(id) {
   if (loadDraft() && !confirm("Sinulla on kesken jäänyt treeni. Korvataanko se uudella?")) return;
   const w = getWorkout(id);
@@ -357,7 +356,7 @@ function startLog(id) {
     weightBefore: "", weightAfter: "", entries: {} };
   w.exercises.forEach(ex => { draft.entries[ex.id] = { sets: [{kg:"",reps:""}], note: "" }; });
   draftSave();
-  view.page = "log"; render();
+  view.page = "log"; window.scrollTo(0, 0); render();
 }
 function loadDraft() {
   try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY)); if (d && d.workoutId && d.date) return d; } catch (e) {}
@@ -368,7 +367,7 @@ function draftClear() { try { localStorage.removeItem(DRAFT_KEY); } catch (e) {}
 function resumeDraft() {
   const d = loadDraft();
   if (!d || !getWorkout(d.workoutId)) { draftClear(); go("home"); return; }
-  draft = d; view.page = "log"; render();
+  draft = d; view.page = "log"; window.scrollTo(0, 0); render();
 }
 function discardDraft() { draftClear(); draft = null; render(); }
 function cancelLog() { if (confirm("Hylätäänkö kirjaukset ja palataan alkuun?")) { draftClear(); go("home"); } }
