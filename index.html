@@ -68,6 +68,7 @@
 <script>
 "use strict";
 const LS_KEY = "salipaivakirja-v3";
+const APP_VERSION = "1.5";
 const DRAFT_KEY = "salipaivakirja-draft";
 let state = null;
 let view = { page: "home" };
@@ -183,7 +184,7 @@ function render() {
 
 function renderHome(app) {
   document.getElementById("hdr-title").textContent = "Salipäiväkirja";
-  document.getElementById("hdr-sub").textContent = "Treenit ja tulokset puhelimen muistissa – ei pilveä";
+  document.getElementById("hdr-sub").textContent = "Treenit ja tulokset puhelimen muistissa – ei pilveä · v" + APP_VERSION;
   let h = "";
   const pd = loadDraft();
   if (pd) {
