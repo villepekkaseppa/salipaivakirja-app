@@ -68,7 +68,8 @@
 <script>
 "use strict";
 const LS_KEY = "salipaivakirja-v3";
-const APP_VERSION = "1.5";
+const APP_VERSION = "1.6";
+const SYNC_KEY = "salipaivakirja-sync";
 const DRAFT_KEY = "salipaivakirja-draft";
 let state = null;
 let view = { page: "home" };
@@ -141,7 +142,14 @@ function load() {
   }
   return st;
 }
-function save() { localStorage.setItem(LS_KEY, JSON.stringify(state)); }
+function save(userChange) {
+  localStorage.setItem(LS_KEY, JSON.stringify(state));
+  const s = syncSettings();
+  if (userChange !== false && s.host && s.user && s.key) {
+    syncSave(Object.assign(s, { dirty: true }));
+    syncRun(false);
+  }
+}
 function uid() { return Math.random().toString(36).slice(2, 10); }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function getWorkout(id) { return state.workouts.find(w => w.id === id); }
@@ -171,6 +179,78 @@ function toast(msg) {
   setTimeout(() => t.style.display = "none", 2000);
 }
 
+/* ---------- Yläpilvi (Nextcloud WebDAV) ---------- */
+function syncSettings() {
+  try { const s = JSON.parse(localStorage.getItem(SYNC_KEY)); if (s && typeof s === "object") return s; } catch (e) {}
+  return { host: "", user: "", key: "", auto: true, etag: "", dirty: false, lastSync: null, lastResult: "" };
+}
+function syncSave(s) { localStorage.setItem(SYNC_KEY, JSON.stringify(s)); }
+function davUrl(s) { return s.host.replace(/\/+$/, "") + "/remote.php/dav/files/" + encodeURIComponent(s.user) + "/salipaivakirja.json"; }
+function davHeaders(s) { return { "Authorization": "Basic " + btoa(s.user + ":" + s.key) }; }
+async function cloudGet(s) {
+  const r = await fetch(davUrl(s), { headers: davHeaders(s) });
+  if (r.status === 200) return { exists: true, etag: r.headers.get("ETag") || "", text: await r.text() };
+  if (r.status === 404) return { exists: false };
+  if (r.status === 401) throw new Error("käyttäjä tai sovellusalvain väärin");
+  throw new Error("Yläpilvi vastasi " + r.status);
+}
+async function cloudPut(s, data) {
+  const r = await fetch(davUrl(s), { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, davHeaders(s)), body: data });
+  if (r.status === 201 || r.status === 204) return { etag: r.headers.get("ETag") || "" };
+  if (r.status === 401) throw new Error("käyttäjä tai sovellusalvain väärin");
+  throw new Error("Yläpilvi vastasi " + r.status);
+}
+async function syncRun(interactive) {
+  const s = syncSettings();
+  if (!s.host || !s.user || !s.key) { if (interactive) go("sync"); return; }
+  try {
+    const get = await cloudGet(s);
+    const cloudChanged = get.exists && get.etag !== s.etag;
+    if (cloudChanged && !s.dirty) {
+      const parsed = JSON.parse(get.text);
+      if (!parsed || !parsed.workouts) throw new Error("pilvitiedosto ei kelpaa");
+      state = parsed; save(false);
+      s.etag = get.etag; s.dirty = false; s.lastSync = Date.now(); s.lastResult = "ok";
+      syncSave(s);
+      toast("Haettiin uudempi versio Yläpilvestä");
+      render(); return;
+    }
+    if (cloudChanged && s.dirty) {
+      if (!interactive) {
+        s.lastResult = "Yläpilvessä on eri versio – napauta Synkronoi nyt";
+        syncSave(s); if (view.page === "home") render(); return;
+      }
+      if (!confirm("Yläpilvessä on eri versio. Korvataanko se tällä laitteella olevalla? (Peruuta = laitteelle haetaan pilviversion)")) {
+        const parsed = JSON.parse(get.text);
+        if (!parsed || !parsed.workouts) throw new Error("pilvitiedosto ei kelpaa");
+        state = parsed; save(false);
+        s.etag = get.etag; s.dirty = false; s.lastSync = Date.now(); s.lastResult = "ok";
+        syncSave(s); toast("Haettiin pilviversion"); render(); return;
+      }
+    }
+    if (s.dirty || !get.exists || cloudChanged) {
+      const put = await cloudPut(s, JSON.stringify(state));
+      s.etag = put.etag; s.dirty = false; s.lastSync = Date.now(); s.lastResult = "ok";
+      syncSave(s);
+      if (interactive) { toast("Synkronoitiin Yläpilveen"); render(); }
+    } else if (interactive) { toast("Ei synkronoitavia muutoksia"); }
+  } catch (e) {
+    const s2 = syncSettings();
+    s2.lastResult = "Virhe: " + e.message; syncSave(s2);
+    if (interactive) alert("Synkronointi ei onnistunut: " + e.message);
+    if (view.page === "home" || view.page === "sync") render();
+  }
+}
+function syncStatusText() {
+  const s = syncSettings();
+  if (!s.host || !s.user || !s.key) return "Ei vielä asetettu – napauta Asetukset";
+  if (s.lastResult && s.lastResult.indexOf("Virhe") === 0) return s.lastResult;
+  if (s.lastResult && s.lastResult.indexOf("eri versio") >= 0) return s.lastResult;
+  if (s.dirty) return "Tallentamattomia muutoksia – synkronoidaan kun verkko on käytettävissä";
+  if (s.lastSync) return "Synkronoitu " + new Date(s.lastSync).toLocaleTimeString("fi-FI", { hour: "2-digit", minute: "2-digit" });
+  return "Yhteyttä ei vielä kokeiltu";
+}
+
 /* ---------- Views ---------- */
 function render() {
   const app = document.getElementById("app");
@@ -180,6 +260,7 @@ function render() {
   else if (view.page === "log") renderLog(app, bar);
   else if (view.page === "edit") renderEdit(app);
   else if (view.page === "history") renderHistory(app);
+  else if (view.page === "sync") renderSync(app);
 }
 
 function renderHome(app) {
@@ -216,18 +297,16 @@ function renderHome(app) {
       <button class="secondary" onclick="document.getElementById('imp').click()">Palauta</button>
     </div>
     <input type="file" id="imp" style="display:none" onchange="importData(this)">
-    <p class="muted" style="margin-bottom:0">Tiedot tallentuvat puhelimen selaimen muistiin.
-    Ota varmuuskopio Internxtiin ainakin kerran viikossa.</p>
+    <p class="muted" style="margin-bottom:0">Tiedot tallentuvat puhelimen selaimen muistiin.</p>
   </div>
-  <div class="card"><h2>Varmuuskopio Internxtiin (iPhone)</h2>
-    <ol class="muted" style="margin:6px 0 0;padding-left:18px">
-      <li>Napauta <b>Varmuuskopio</b> yllä – iOS avaa jakovalikon</li>
-      <li>Valitse <b>Tallenna tiedostoihin</b> ja sijainti. Jos listassa näkyy
-      <b>Internxt Drive</b>, tallenna suoraan sinne. Jos ei, tallenna Lataukset-kansioon.</li>
-      <li>Avaa Internxt-sovellus ja lataa tiedosto Driveen (plus-painike → Tiedostot → valitse varmuuskopio)</li>
-    </ol>
-    <p class="muted" style="margin:8px 0 0"><b>Palautus:</b> lataa varmuuskopio Internxt-sovelluksella
-    takaisin Tiedostoihin, avaa Salipäiväkirja ja napauta <b>Palauta</b>.</p>
+  <div class="card"><h2>Yläpilvi (Nextcloud)</h2>
+    <p class="muted" style="margin:0 0 8px">${syncStatusText()}</p>
+    <div class="row">
+      <button onclick="syncRun(true)">Synkronoi nyt</button>
+      <button class="secondary" onclick="go('sync')">Asetukset</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0">Kun asetukset on tehty, treenit menevät automaattisesti
+    perheen omalle Nextcloud-palvelimelle – erillisiä varmuuskopioita ei tarvitse ottaa.</p>
   </div>`;
   app.innerHTML = h;
 }
@@ -346,6 +425,46 @@ function renderHistory(app) {
   app.innerHTML = h;
 }
 
+function renderSync(app) {
+  document.getElementById("hdr-title").textContent = "Yläpilvi-asetukset";
+  document.getElementById("hdr-sub").textContent = "Synkronointi Nextcloud-palvelimelle";
+  const s = syncSettings();
+  let h = `<button class="back" onclick="go('home')">‹ Takaisin</button>
+  <div class="card"><h2>Yhteys</h2>
+    <div class="row"><input placeholder="Palvelin (esim. https://palvelin.duckdns.org)" value="${esc(s.host)}" id="syn-host"></div>
+    <div class="row"><input placeholder="Käyttäjä" value="${esc(s.user)}" id="syn-user"></div>
+    <div class="row"><input type="password" placeholder="Sovellusalvain" value="${esc(s.key)}" id="syn-key"></div>
+    <p class="muted" style="margin:8px 0 0">Sovellusalvain luodaan Nextcloudin web-käyttöliittymässä:
+    Asetukset → Tietoturva → Laitteet ja istunnot → anna nimi (esim. salipaivakirja) ja luo avain.
+    Avain näytetään vain kerran, ja se tallentuu vain tähän selaimeen.</p>
+    <div class="row"><button onclick="syncSaveAndTest()">Tallenna ja kokeile</button></div>
+    <p class="muted" style="margin:8px 0 0">${syncStatusText()}</p>
+  </div>
+  <div class="card"><h2>Toiminta</h2>
+    <p class="muted" style="margin:0 0 8px">Kun yhteys on kunnossa, ohjelma ja treenit synkronoidaan
+    Yläpilveen automaattisesti jokaisen tallennuksen jälkeen, ja toisella laitteella tehdyt muutokset
+    haetaan kun sovellus avataan. Kesken oleva treeni (välitalennus) pysyy vain tässä laitteessa.</p>
+    <div class="row"><button class="secondary danger" onclick="syncClear()">Poista asetukset</button></div>
+  </div>`;
+  app.innerHTML = h;
+}
+function syncSaveAndTest() {
+  const s = syncSettings();
+  s.host = (document.getElementById("syn-host").value || "").trim().replace(/\/+$/, "");
+  s.user = (document.getElementById("syn-user").value || "").trim();
+  s.key = (document.getElementById("syn-key").value || "").trim();
+  if (!/^https:\/\/.+/.test(s.host)) { alert("Palvelinosoitteen pitää alkaa https://"); return; }
+  if (!s.user || !s.key) { alert("Anna käyttäjä ja sovellusalvain."); return; }
+  s.etag = ""; s.dirty = true; s.lastResult = "";
+  syncSave(s);
+  syncRun(true);
+}
+function syncClear() {
+  if (confirm("Poistetaanko Yläpilvi-asetukset? Treenit jäävät puhelimen muistiin.")) {
+    localStorage.removeItem(SYNC_KEY); render();
+  }
+}
+
 /* ---------- Actions ---------- */
 function go(p) { view.page = p; window.scrollTo(0, 0); render(); }
 function startLog(id) {
@@ -440,8 +559,9 @@ function importData(input) {
 }
 
 state = load();
-save();
+save(false);
 render();
+syncRun(false);
 </script>
 </body>
 </html>
