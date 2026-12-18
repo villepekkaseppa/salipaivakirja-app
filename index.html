@@ -68,7 +68,7 @@
 <script>
 "use strict";
 const LS_KEY = "salipaivakirja-v3";
-const APP_VERSION = "1.6";
+const APP_VERSION = "1.7";
 const SYNC_KEY = "salipaivakirja-sync";
 const DRAFT_KEY = "salipaivakirja-draft";
 let state = null;
@@ -187,15 +187,25 @@ function syncSettings() {
 function syncSave(s) { localStorage.setItem(SYNC_KEY, JSON.stringify(s)); }
 function davUrl(s) { return s.host.replace(/\/+$/, "") + "/remote.php/dav/files/" + encodeURIComponent(s.user) + "/salipaivakirja.json"; }
 function davHeaders(s) { return { "Authorization": "Basic " + btoa(s.user + ":" + s.key) }; }
+async function davFetch(url, opts) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 20000);
+  try { return await fetch(url, Object.assign({}, opts, { signal: ctrl.signal })); }
+  catch (e) {
+    if (e && e.name === "AbortError") throw new Error("Yläpilvi ei vastannut 20 sekuntiin");
+    throw new Error("Ei yhteyttä Yläpilveen (tai selain esti pyynnön)");
+  }
+  finally { clearTimeout(t); }
+}
 async function cloudGet(s) {
-  const r = await fetch(davUrl(s), { headers: davHeaders(s) });
+  const r = await davFetch(davUrl(s), { headers: davHeaders(s) });
   if (r.status === 200) return { exists: true, etag: r.headers.get("ETag") || "", text: await r.text() };
   if (r.status === 404) return { exists: false };
   if (r.status === 401) throw new Error("käyttäjä tai sovellusalvain väärin");
   throw new Error("Yläpilvi vastasi " + r.status);
 }
 async function cloudPut(s, data) {
-  const r = await fetch(davUrl(s), { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, davHeaders(s)), body: data });
+  const r = await davFetch(davUrl(s), { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, davHeaders(s)), body: data });
   if (r.status === 201 || r.status === 204) return { etag: r.headers.get("ETag") || "" };
   if (r.status === 401) throw new Error("käyttäjä tai sovellusalvain väärin");
   throw new Error("Yläpilvi vastasi " + r.status);
@@ -233,17 +243,20 @@ async function syncRun(interactive) {
       s.etag = put.etag; s.dirty = false; s.lastSync = Date.now(); s.lastResult = "ok";
       syncSave(s);
       if (interactive) { toast("Synkronoitiin Yläpilveen"); render(); }
+      else syncStatusUpdate();
     } else if (interactive) { toast("Ei synkronoitavia muutoksia"); }
   } catch (e) {
     const s2 = syncSettings();
     s2.lastResult = "Virhe: " + e.message; syncSave(s2);
     if (interactive) alert("Synkronointi ei onnistunut: " + e.message);
-    if (view.page === "home" || view.page === "sync") render();
+    syncStatusUpdate();
+    if (view.page === "home") render();
   }
 }
 function syncStatusText() {
   const s = syncSettings();
   if (!s.host || !s.user || !s.key) return "Ei vielä asetettu – napauta Asetukset";
+  if (s.lastResult && s.lastResult.indexOf("Yhdistetään") === 0) return s.lastResult;
   if (s.lastResult && s.lastResult.indexOf("Virhe") === 0) return s.lastResult;
   if (s.lastResult && s.lastResult.indexOf("eri versio") >= 0) return s.lastResult;
   if (s.dirty) return "Tallentamattomia muutoksia – synkronoidaan kun verkko on käytettävissä";
@@ -431,14 +444,14 @@ function renderSync(app) {
   const s = syncSettings();
   let h = `<button class="back" onclick="go('home')">‹ Takaisin</button>
   <div class="card"><h2>Yhteys</h2>
-    <div class="row"><input placeholder="Palvelin (esim. https://palvelin.duckdns.org)" value="${esc(s.host)}" id="syn-host"></div>
-    <div class="row"><input placeholder="Käyttäjä" value="${esc(s.user)}" id="syn-user"></div>
-    <div class="row"><input type="password" placeholder="Sovellusalvain" value="${esc(s.key)}" id="syn-key"></div>
+    <div class="row"><input placeholder="Palvelin (esim. https://palvelin.duckdns.org)" value="${esc(s.host)}" id="syn-host" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+    <div class="row"><input placeholder="Käyttäjä" value="${esc(s.user)}" id="syn-user" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+    <div class="row"><input type="password" placeholder="Sovellusalvain" value="${esc(s.key)}" id="syn-key" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
     <p class="muted" style="margin:8px 0 0">Sovellusalvain luodaan Nextcloudin web-käyttöliittymässä:
     Asetukset → Tietoturva → Laitteet ja istunnot → anna nimi (esim. salipaivakirja) ja luo avain.
     Avain näytetään vain kerran, ja se tallentuu vain tähän selaimeen.</p>
     <div class="row"><button onclick="syncSaveAndTest()">Tallenna ja kokeile</button></div>
-    <p class="muted" style="margin:8px 0 0">${syncStatusText()}</p>
+    <p class="muted" style="margin:8px 0 0" id="syn-status">${syncStatusText()}</p>
   </div>
   <div class="card"><h2>Toiminta</h2>
     <p class="muted" style="margin:0 0 8px">Kun yhteys on kunnossa, ohjelma ja treenit synkronoidaan
@@ -448,15 +461,20 @@ function renderSync(app) {
   </div>`;
   app.innerHTML = h;
 }
+function syncStatusUpdate() {
+  const el = document.getElementById("syn-status");
+  if (el) el.textContent = syncStatusText();
+}
 function syncSaveAndTest() {
   const s = syncSettings();
   s.host = (document.getElementById("syn-host").value || "").trim().replace(/\/+$/, "");
   s.user = (document.getElementById("syn-user").value || "").trim();
   s.key = (document.getElementById("syn-key").value || "").trim();
-  if (!/^https:\/\/.+/.test(s.host)) { alert("Palvelinosoitteen pitää alkaa https://"); return; }
+  if (!/^https:\/\//.test(s.host)) { alert("Palvelinosoitteen pitää alkaa https://"); return; }
   if (!s.user || !s.key) { alert("Anna käyttäjä ja sovellusalvain."); return; }
-  s.etag = ""; s.dirty = true; s.lastResult = "";
+  s.etag = ""; s.dirty = true; s.lastResult = "Yhdistetään Yläpilveen...";
   syncSave(s);
+  syncStatusUpdate();
   syncRun(true);
 }
 function syncClear() {
