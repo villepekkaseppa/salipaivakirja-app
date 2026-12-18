@@ -68,10 +68,11 @@
 <script>
 "use strict";
 const LS_KEY = "salipaivakirja-v3";
-const APP_VERSION = "1.7";
+const APP_VERSION = "1.8";
 const SYNC_KEY = "salipaivakirja-sync";
 const DRAFT_KEY = "salipaivakirja-draft";
 let state = null;
+let newerVersion = null;
 let view = { page: "home" };
 let draft = null;
 
@@ -280,6 +281,12 @@ function renderHome(app) {
   document.getElementById("hdr-title").textContent = "Salipäiväkirja";
   document.getElementById("hdr-sub").textContent = "Treenit ja tulokset puhelimen muistissa – ei pilveä · v" + APP_VERSION;
   let h = "";
+  if (newerVersion) {
+    h += `<div class="card" style="border:2px solid #16a34a">
+      <h3>Sovelluksesta on uudempi versio (v${newerVersion})</h3>
+      <div class="row" style="margin-top:4px"><button onclick="location.reload()">Päivitä nyt</button></div>
+    </div>`;
+  }
   const pd = loadDraft();
   if (pd) {
     const pw = getWorkout(pd.workoutId);
@@ -461,6 +468,17 @@ function renderSync(app) {
   </div>`;
   app.innerHTML = h;
 }
+async function checkUpdate() {
+  try {
+    const r = await fetch("version.json?ts=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return;
+    const j = await r.json();
+    if (j && j.v && j.v !== APP_VERSION) {
+      newerVersion = j.v;
+      if (view.page === "home") render();
+    }
+  } catch (e) {}
+}
 function syncStatusUpdate() {
   const el = document.getElementById("syn-status");
   if (el) el.textContent = syncStatusText();
@@ -580,6 +598,7 @@ state = load();
 save(false);
 render();
 syncRun(false);
+checkUpdate();
 </script>
 </body>
 </html>
